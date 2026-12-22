@@ -48,3 +48,7 @@ Update dependence
 
 * Dialogs now always stay above the keyboard. Before, the keyboard covered them unless `avoidOverflow` was true. This includes `isGlobal` dialogs and `showGlobalDrawer`. While the keyboard is open, a dialog is at most as tall as the space above it, so use a scroll view if the content may not fit. The bottom view inset is removed from the `MediaQuery` of the content, so that it does not avoid the keyboard twice.
 * Dialogs now stay with their target when it moves because the keyboard opens or closes, the window is resized or the device is rotated. Before, a dialog that was opened while typing was left behind when the keyboard closed.
+
+## 0.0.11
+
+* Add `flipOnOverflow` to `showAlignedDialog`. If it is true, a dialog that does not fit on the preferred side of its target is shown on the other side, for example above a button instead of below it. It is false by default.

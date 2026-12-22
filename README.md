@@ -21,15 +21,18 @@ Future<T?> showAlignedDialog<T>({
   Alignment targetAnchor = Alignment.center,
   Offset offset = Offset.zero,
   bool avoidOverflow = false,
+  bool flipOnOverflow = false,
   bool isGlobal = false,
   RouteTransitionsBuilder? transitionsBuilder,
   Duration? duration,
 })
 ```
 
-The last seven parameters are what's different from the built-in showDialog function. The **followerAnchor** and **targetAnchor** tell how the dialog and the original widget should be aligned, similar to the CompositedTransformFollower widget: the followerAnchor point of the dialog is placed on the targetAnchor point of the widget. The **offset** is for additional fine control over how the dialog is positioned.
+The last eight parameters are what's different from the built-in showDialog function. The **followerAnchor** and **targetAnchor** tell how the dialog and the original widget should be aligned, similar to the CompositedTransformFollower widget: the followerAnchor point of the dialog is placed on the targetAnchor point of the widget. The **offset** is for additional fine control over how the dialog is positioned.
 
 **avoidOverflow** will shift the dialog as little as possible to avoid painting the dialog outside of the screen, if set to true. The dialog also stays out of the areas covered by system UI such as the status bar.
+
+**flipOnOverflow**, if set to true, will show the dialog on the other side of the widget when it does not fit on the preferred side. For example, a dropdown that opens below a button opens above it near the bottom of the screen. The anchors and the offset are mirrored for this. If the dialog fits on neither side, the one with more space is used. Set **avoidOverflow** to true as well to shift the dialog in that case.
 
 The dialog always stays above the software keyboard, also if **avoidOverflow** is false. While the keyboard is open, the dialog is at most as tall as the space above it, so wrap the content in a `SingleChildScrollView` if it may not fit.
 
@@ -55,6 +58,8 @@ Builder(
           // Open the dialog right below the button, left edges aligned.
           followerAnchor: Alignment.topLeft,
           targetAnchor: Alignment.bottomLeft,
+          // Open it above the button if there is no space below.
+          flipOnOverflow: true,
           avoidOverflow: true,
         );
         debugPrint('Dialog closed with $result');

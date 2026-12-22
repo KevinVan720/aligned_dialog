@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -29,6 +30,20 @@ import 'defaults.dart';
 /// parts of the screen that are covered by system UI like the status bar, and
 /// is at most as large as the space that is left. On a foldable device, it stays
 /// on the same side of the hinge as its target.
+///
+/// If [flipOnOverflow] is true, the dialog moves to the other side of the target
+/// when it does not fit on the preferred side. For example, a dialog that opens
+/// below a button opens above it if there is not enough space below, and a
+/// dialog that is aligned with the left edges of a button is aligned with the
+/// right edges instead. To do this, the [followerAnchor], [targetAnchor] and
+/// [offset] are mirrored, separately for the horizontal and vertical direction.
+/// If the dialog fits on neither side, the side where less of it overflows is
+/// used. The parts of the screen that are covered by the keyboard or by system
+/// UI do not count as available space. This has no effect if [isGlobal] is
+/// true.
+///
+/// Combine [flipOnOverflow] with [avoidOverflow] to also shift a dialog that
+/// fits on neither side.
 ///
 /// The dialog always stays above the keyboard, whether [avoidOverflow] is true
 /// or not. While the keyboard is open, the dialog is at most as tall as the
@@ -96,6 +111,7 @@ Future<T?> showAlignedDialog<T>({
   Alignment targetAnchor = Alignment.center,
   Offset offset = Offset.zero,
   bool avoidOverflow = false,
+  bool flipOnOverflow = false,
   bool isGlobal = false,
   RouteTransitionsBuilder? transitionsBuilder,
   Duration? duration,
@@ -117,11 +133,10 @@ Future<T?> showAlignedDialog<T>({
       followerAlignment: followerAnchor,
       // Global dialogs are aligned to the bounds of the route itself, see
       // _AlignedDialogLayout.
-      position:
-          isGlobal ? null : _targetPosition(context, navigator, targetAnchor),
-      findPosition: isGlobal
+      target: isGlobal ? null : _targetPoints(context, navigator, targetAnchor),
+      findTarget: isGlobal
           ? null
-          : () => _currentTargetPosition(context, navigator, targetAnchor),
+          : () => _currentTargetPoints(context, navigator, targetAnchor),
       themes: themes,
       barrierColor: barrierColor,
       barrierDismissible: barrierDismissible,
@@ -131,15 +146,22 @@ Future<T?> showAlignedDialog<T>({
       transitionsBuilder: transitionsBuilder,
       duration: duration,
       avoidOverflow: avoidOverflow,
+      flipOnOverflow: flipOnOverflow,
       offset: offset,
     ),
   );
 }
 
-/// The [targetAnchor] point of the render box of [context], in the coordinate
-/// space of the overlay of [navigator], which is where the dialog route is laid
-/// out.
-Offset _targetPosition(
+/// The points of the target that the dialog can be aligned to, in the
+/// coordinate space of the overlay that the dialog route is laid out in.
+///
+/// The `flipped` point is on the opposite side of the target. It is used if the
+/// dialog does not fit at the `preferred` point.
+typedef _TargetPoints = ({Offset preferred, Offset flipped});
+
+/// The [targetAnchor] point of the render box of [context] and the point on its
+/// opposite side, in the coordinate space of the overlay of [navigator].
+_TargetPoints _targetPoints(
   BuildContext context,
   NavigatorState navigator,
   Alignment targetAnchor,
@@ -155,14 +177,15 @@ Offset _targetPosition(
   final RenderBox targetBox = target! as RenderBox;
   final RenderBox overlay =
       navigator.overlay!.context.findRenderObject()! as RenderBox;
-  return targetBox.localToGlobal(
-    targetAnchor.alongSize(targetBox.size),
-    ancestor: overlay,
-  );
+  Offset pointAt(Alignment anchor) => targetBox.localToGlobal(
+        anchor.alongSize(targetBox.size),
+        ancestor: overlay,
+      );
+  return (preferred: pointAt(targetAnchor), flipped: pointAt(-targetAnchor));
 }
 
-/// The [_targetPosition], or null if the target is not on the screen anymore.
-Offset? _currentTargetPosition(
+/// The [_targetPoints], or null if the target is not on the screen anymore.
+_TargetPoints? _currentTargetPoints(
   BuildContext context,
   NavigatorState navigator,
   Alignment targetAnchor,
@@ -174,8 +197,8 @@ Offset? _currentTargetPosition(
   if (target is! RenderBox || !target.attached || !target.hasSize) {
     return null;
   }
-  final Offset position = _targetPosition(context, navigator, targetAnchor);
-  return position.isFinite ? position : null;
+  final _TargetPoints points = _targetPoints(context, navigator, targetAnchor);
+  return points.preferred.isFinite && points.flipped.isFinite ? points : null;
 }
 
 bool _debugIsActive(BuildContext context) {
@@ -248,8 +271,8 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
   }) : this._(
           builder: builder,
           followerAlignment: followerAlignment,
-          position: position,
-          findPosition: null,
+          target: (preferred: position, flipped: position),
+          findTarget: null,
           themes: themes,
           barrierColor: barrierColor,
           barrierDismissible: barrierDismissible,
@@ -259,16 +282,18 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
           transitionsBuilder: transitionsBuilder,
           duration: duration,
           avoidOverflow: avoidOverflow,
+          // The size of the target is not known, only a point of it.
+          flipOnOverflow: false,
           offset: offset,
         );
 
-  // A null `position` aligns the dialog to the bounds of the route instead of
+  // A null `target` aligns the dialog to the bounds of the route instead of
   // a point (used for global dialogs).
   AlignedDialogRoute._({
     required WidgetBuilder builder,
     required Alignment followerAlignment,
-    required Offset? position,
-    required Offset? Function()? findPosition,
+    required _TargetPoints? target,
+    required _TargetPoints? Function()? findTarget,
     required CapturedThemes? themes,
     required Color? barrierColor,
     required bool barrierDismissible,
@@ -278,14 +303,16 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
     required RouteTransitionsBuilder? transitionsBuilder,
     required Duration? duration,
     required bool avoidOverflow,
+    required bool flipOnOverflow,
     required Offset offset,
   }) : this._fromPage(
           _AlignedDialog(
             followerAnchor: followerAlignment,
-            position: position,
-            findPosition: findPosition,
+            target: target,
+            findTarget: findTarget,
             offset: offset,
             avoidOverflow: avoidOverflow,
+            flipOnOverflow: flipOnOverflow,
             useSafeArea: useSafeArea,
             themes: themes,
             child: Builder(builder: builder),
@@ -316,7 +343,7 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
-    if (_page.position == null || _page.useSafeArea) {
+    if (_page.target == null || _page.useSafeArea) {
       return super.buildPage(context, animation, secondaryAnimation);
     }
     // On a foldable device, RawDialogRoute only uses the part of the screen on
@@ -330,10 +357,11 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
 class _AlignedDialog extends StatefulWidget {
   const _AlignedDialog({
     required this.followerAnchor,
-    required this.position,
-    required this.findPosition,
+    required this.target,
+    required this.findTarget,
     required this.offset,
     required this.avoidOverflow,
+    required this.flipOnOverflow,
     required this.useSafeArea,
     required this.themes,
     required this.child,
@@ -341,14 +369,15 @@ class _AlignedDialog extends StatefulWidget {
 
   final Alignment followerAnchor;
 
-  /// The position of the target when the dialog was opened.
-  final Offset? position;
+  /// The points of the target when the dialog was opened.
+  final _TargetPoints? target;
 
-  /// Returns the current position of the target, or null if it has none.
-  final Offset? Function()? findPosition;
+  /// Returns the current points of the target, or null if it has none.
+  final _TargetPoints? Function()? findTarget;
 
   final Offset offset;
   final bool avoidOverflow;
+  final bool flipOnOverflow;
   final bool useSafeArea;
   final CapturedThemes? themes;
   final Widget child;
@@ -359,7 +388,7 @@ class _AlignedDialog extends StatefulWidget {
 
 class _AlignedDialogState extends State<_AlignedDialog>
     with WidgetsBindingObserver {
-  late Offset? _position = widget.position;
+  late _TargetPoints? _target = widget.target;
 
   /// Whether [_followTarget] runs after the current or next frame.
   bool _isFollowing = false;
@@ -400,7 +429,7 @@ class _AlignedDialogState extends State<_AlignedDialog>
   }
 
   void _scheduleFollowTarget() {
-    if (_isFollowing || widget.findPosition == null) {
+    if (_isFollowing || widget.findTarget == null) {
       return;
     }
     _isFollowing = true;
@@ -413,10 +442,10 @@ class _AlignedDialogState extends State<_AlignedDialog>
     if (!mounted) {
       return;
     }
-    final Offset? position = widget.findPosition!();
-    final bool hasMoved = position != null && position != _position;
+    final _TargetPoints? target = widget.findTarget!();
+    final bool hasMoved = target != null && target != _target;
     if (hasMoved) {
-      setState(() => _position = position);
+      setState(() => _target = target);
     }
     // The target can move for longer than the metrics change, for example if it
     // is in a Material Dialog, which animates its padding.
@@ -438,7 +467,7 @@ class _AlignedDialogState extends State<_AlignedDialog>
   Widget _buildLayout(BuildContext context) {
     final MediaQueryData mediaQuery = MediaQuery.of(context);
     final Size screen = mediaQuery.size;
-    final Rect subScreen = _closestSubScreen(mediaQuery, _position);
+    final Rect subScreen = _closestSubScreen(mediaQuery, _target?.preferred);
 
     // The dialog stays out of the insets, so its content must not avoid them a
     // second time.
@@ -450,27 +479,31 @@ class _AlignedDialogState extends State<_AlignedDialog>
       top: mediaQuery.padding.top,
       bottom: mediaQuery.padding.bottom + mediaQuery.viewInsets.bottom,
     );
+    final EdgeInsets allInsets = mediaQuery.padding + mediaQuery.viewInsets;
     if (widget.avoidOverflow) {
-      insets = mediaQuery.padding + mediaQuery.viewInsets;
+      insets = allInsets;
       childMediaQuery = childMediaQuery.copyWith(
         padding: EdgeInsets.zero,
         viewInsets: EdgeInsets.zero,
       );
     }
 
-    return CustomSingleChildLayout(
-      delegate: _AlignedDialogLayout(
-        followerAnchor: widget.followerAnchor,
-        position: _position,
-        offset: widget.offset,
-        avoidOverflow: widget.avoidOverflow,
-        keyboardHeight: mediaQuery.viewInsets.bottom,
-        insets: EdgeInsets.fromLTRB(
+    EdgeInsets insideSubScreen(EdgeInsets insets) => EdgeInsets.fromLTRB(
           math.max(insets.left, subScreen.left),
           math.max(insets.top, subScreen.top),
           math.max(insets.right, screen.width - subScreen.right),
           math.max(insets.bottom, screen.height - subScreen.bottom),
-        ),
+        );
+
+    return CustomSingleChildLayout(
+      delegate: _AlignedDialogLayout(
+        followerAnchor: widget.followerAnchor,
+        target: _target,
+        offset: widget.offset,
+        avoidOverflow: widget.avoidOverflow,
+        keyboardHeight: mediaQuery.viewInsets.bottom,
+        insets: insideSubScreen(insets),
+        flipInsets: widget.flipOnOverflow ? insideSubScreen(allInsets) : null,
       ),
       child: MediaQuery(data: childMediaQuery, child: widget.child),
     );
@@ -503,14 +536,15 @@ Rect _closestSubScreen(MediaQueryData mediaQuery, Offset? position) {
 class _AlignedDialogLayout extends SingleChildLayoutDelegate {
   _AlignedDialogLayout({
     required this.followerAnchor,
-    required this.position,
+    required this.target,
     required this.offset,
     required this.avoidOverflow,
     required this.keyboardHeight,
     required this.insets,
+    required this.flipInsets,
   });
 
-  /// The point of the dialog that is placed on [position].
+  /// The point of the dialog that is placed on the [target].
   final Alignment followerAnchor;
 
   /// Where the [followerAnchor] point of the dialog goes, in the coordinate
@@ -518,7 +552,7 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
   ///
   /// If null, the [followerAnchor] point of the bounds of this layout is used,
   /// which aligns the dialog to those bounds.
-  final Offset? position;
+  final _TargetPoints? target;
 
   /// Added to the position of the dialog after aligning it.
   final Offset offset;
@@ -535,6 +569,10 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
   /// its size.
   final EdgeInsets insets;
 
+  /// The edges of this layout that the dialog flips to the other side of the
+  /// [target] for, or null if it always stays on the preferred side.
+  final EdgeInsets? flipInsets;
+
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     // The dialog can be at most as large as the available part of the route.
@@ -543,8 +581,7 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    final Offset anchor = position ?? followerAnchor.alongSize(size);
-    final Offset result = anchor - followerAnchor.alongSize(childSize) + offset;
+    final Offset result = _alignedPosition(size, childSize);
     if (!avoidOverflow) {
       if (keyboardHeight <= 0) {
         return result;
@@ -568,14 +605,64 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
     );
   }
 
+  /// The position of the dialog before it is shifted.
+  Offset _alignedPosition(Size size, Size childSize) {
+    final Offset result =
+        (target?.preferred ?? followerAnchor.alongSize(size)) -
+            followerAnchor.alongSize(childSize) +
+            offset;
+    final EdgeInsets? flipInsets = this.flipInsets;
+    final Offset? flippedPoint = target?.flipped;
+    if (flipInsets == null || flippedPoint == null) {
+      return result;
+    }
+    final Offset flipped =
+        flippedPoint - (-followerAnchor).alongSize(childSize) - offset;
+    final Rect available = flipInsets.deflateRect(Offset.zero & size);
+    return Offset(
+      _leastOverflow(
+        result.dx,
+        flipped.dx,
+        childSize.width,
+        available.left,
+        available.right,
+      ),
+      _leastOverflow(
+        result.dy,
+        flipped.dy,
+        childSize.height,
+        available.top,
+        available.bottom,
+      ),
+    );
+  }
+
+  /// Returns [flipped] if less of the dialog is outside of [min] and [max] when
+  /// it starts there, and [preferred] otherwise.
+  static double _leastOverflow(
+    double preferred,
+    double flipped,
+    double extent,
+    double min,
+    double max,
+  ) {
+    double overflowAt(double start) =>
+        math.max(0, min - start) + math.max(0, start + extent - max);
+    // The tolerance keeps a dialog that fits exactly on the preferred side.
+    return overflowAt(flipped) < overflowAt(preferred) - precisionErrorTolerance
+        ? flipped
+        : preferred;
+  }
+
   @override
   bool shouldRelayout(_AlignedDialogLayout oldDelegate) {
     return followerAnchor != oldDelegate.followerAnchor ||
-        position != oldDelegate.position ||
+        target != oldDelegate.target ||
         offset != oldDelegate.offset ||
         avoidOverflow != oldDelegate.avoidOverflow ||
         keyboardHeight != oldDelegate.keyboardHeight ||
-        insets != oldDelegate.insets;
+        insets != oldDelegate.insets ||
+        flipInsets != oldDelegate.flipInsets;
   }
 }
 

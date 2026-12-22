@@ -258,6 +258,7 @@ class _MyHomePageState extends State<MyHomePage> {
                             followerAnchor: Alignment.topLeft,
                             targetAnchor: Alignment.bottomRight,
                             barrierColor: Colors.transparent,
+                            flipOnOverflow: true,
                             avoidOverflow: true,
                           );
                         },
@@ -288,6 +289,7 @@ class _MyHomePageState extends State<MyHomePage> {
                             followerAnchor: Alignment.bottomRight,
                             targetAnchor: Alignment.topLeft,
                             barrierColor: Colors.transparent,
+                            flipOnOverflow: true,
                             avoidOverflow: true,
                           );
                         },

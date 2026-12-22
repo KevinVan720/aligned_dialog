@@ -803,6 +803,236 @@ void main() {
     });
   });
 
+  group('flipOnOverflow', () {
+    /// Opens a dialog of [size] next to a 40x20 target at [target], and returns
+    /// its rect. By default it is below the target, left edges aligned, with a
+    /// gap of 8.
+    Future<Rect> openAt(
+      WidgetTester tester,
+      Offset target, {
+      Size size = kDialogSize,
+      Alignment followerAnchor = Alignment.topLeft,
+      Alignment targetAnchor = Alignment.bottomLeft,
+      Offset offset = const Offset(0, 8),
+      bool flipOnOverflow = true,
+      bool avoidOverflow = false,
+      bool isGlobal = false,
+    }) async {
+      await pumpTarget(tester, targetTopLeft: target);
+      await open<void>(
+        tester,
+        (BuildContext context) => showAlignedDialog(
+          context: context,
+          builder: dialogBuilder(size: size),
+          followerAnchor: followerAnchor,
+          targetAnchor: targetAnchor,
+          offset: offset,
+          flipOnOverflow: flipOnOverflow,
+          avoidOverflow: avoidOverflow,
+          isGlobal: isGlobal,
+        ),
+      );
+      return dialogRect(tester);
+    }
+
+    testWidgets('is off by default', (WidgetTester tester) async {
+      setUpView(tester);
+      await pumpTarget(tester, targetTopLeft: const Offset(100, 550));
+      await open<void>(
+        tester,
+        (BuildContext context) => showAlignedDialog(
+          context: context,
+          builder: dialogBuilder(),
+          followerAnchor: Alignment.topLeft,
+          targetAnchor: Alignment.bottomLeft,
+        ),
+      );
+      expect(dialogRect(tester), const Rect.fromLTWH(100, 570, 100, 50));
+    });
+
+    testWidgets('keeps the preferred side if the dialog fits', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      expect(
+        await openAt(tester, const Offset(100, 100)),
+        const Rect.fromLTWH(100, 128, 100, 50),
+      );
+      await closeDialog(tester);
+      // Exactly up to the bottom right corner.
+      expect(
+        await openAt(tester, const Offset(700, 522)),
+        const Rect.fromLTWH(700, 550, 100, 50),
+      );
+    });
+
+    testWidgets('flips vertically and mirrors the offset', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      expect(
+        await openAt(tester, const Offset(100, 523)),
+        const Rect.fromLTWH(100, 465, 100, 50),
+      );
+      await closeDialog(tester);
+      // From above to below.
+      expect(
+        await openAt(
+          tester,
+          const Offset(100, 30),
+          followerAnchor: Alignment.bottomLeft,
+          targetAnchor: Alignment.topLeft,
+          offset: const Offset(0, -8),
+        ),
+        const Rect.fromLTWH(100, 58, 100, 50),
+      );
+    });
+
+    testWidgets('flips horizontally', (WidgetTester tester) async {
+      setUpView(tester);
+      // From left edges aligned to right edges aligned.
+      expect(
+        await openAt(tester, const Offset(750, 100)),
+        const Rect.fromLTWH(690, 128, 100, 50),
+      );
+      await closeDialog(tester);
+      // From the right to the left of the target.
+      expect(
+        await openAt(
+          tester,
+          const Offset(700, 100),
+          followerAnchor: Alignment.centerLeft,
+          targetAnchor: Alignment.centerRight,
+          offset: const Offset(8, 0),
+        ),
+        const Rect.fromLTWH(592, 85, 100, 50),
+      );
+    });
+
+    testWidgets('flips in both directions', (WidgetTester tester) async {
+      setUpView(tester);
+      expect(
+        await openAt(tester, const Offset(750, 570)),
+        const Rect.fromLTWH(690, 512, 100, 50),
+      );
+    });
+
+    testWidgets('uses the side with less overflow if neither fits', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      const Size tall = Size(100, 400);
+      // 600 - 228 = 372 below, 192 above.
+      expect(
+        await openAt(tester, const Offset(100, 200), size: tall),
+        const Rect.fromLTWH(100, 228, 100, 400),
+      );
+      await closeDialog(tester);
+      // 172 below, 392 above.
+      expect(
+        await openAt(tester, const Offset(100, 400), size: tall),
+        const Rect.fromLTWH(100, -8, 100, 400),
+      );
+      await closeDialog(tester);
+      // With avoidOverflow, it is also shifted.
+      expect(
+        await openAt(
+          tester,
+          const Offset(100, 400),
+          size: tall,
+          avoidOverflow: true,
+        ),
+        const Rect.fromLTWH(100, 0, 100, 400),
+      );
+    });
+
+    testWidgets('does not count system UI as available space', (
+      WidgetTester tester,
+    ) async {
+      setUpView(
+        tester,
+        padding: const FakeViewPadding(top: 40, bottom: 30, right: 50),
+      );
+      expect(
+        await openAt(tester, const Offset(100, 500)),
+        const Rect.fromLTWH(100, 442, 100, 50),
+      );
+      await closeDialog(tester);
+      expect(
+        await openAt(
+          tester,
+          const Offset(100, 90),
+          followerAnchor: Alignment.bottomLeft,
+          targetAnchor: Alignment.topLeft,
+          offset: const Offset(0, -8),
+        ),
+        const Rect.fromLTWH(100, 118, 100, 50),
+      );
+      await closeDialog(tester);
+      expect(
+        await openAt(tester, const Offset(670, 100)),
+        const Rect.fromLTWH(610, 128, 100, 50),
+      );
+    });
+
+    testWidgets('flips when the keyboard opens and back when it closes', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      const Rect below = Rect.fromLTWH(100, 278, 100, 50);
+      expect(await openAt(tester, const Offset(100, 250)), below);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), const Rect.fromLTWH(100, 192, 100, 50));
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), below);
+    });
+
+    testWidgets('flips at the hinge of a foldable device', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      tester.view.displayFeatures = <DisplayFeature>[
+        const DisplayFeature(
+          bounds: Rect.fromLTRB(390, 0, 410, 600),
+          type: DisplayFeatureType.hinge,
+          state: DisplayFeatureState.postureFlat,
+        ),
+      ];
+      expect(
+        await openAt(tester, const Offset(340, 100)),
+        const Rect.fromLTWH(280, 128, 100, 50),
+      );
+    });
+
+    testWidgets('has no effect if the dialog is centered or global', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      expect(
+        await openAt(
+          tester,
+          const Offset(760, 580),
+          followerAnchor: Alignment.center,
+          targetAnchor: Alignment.center,
+          offset: Offset.zero,
+        ),
+        const Rect.fromLTWH(730, 565, 100, 50),
+      );
+      await closeDialog(tester);
+      expect(
+        await openAt(
+          tester,
+          const Offset(100, 100),
+          followerAnchor: Alignment.bottomLeft,
+          isGlobal: true,
+        ),
+        const Rect.fromLTWH(0, 558, 100, 50),
+      );
+    });
+  });
+
   group('with a keyboard', () {
     const FakeViewPadding keyboard = FakeViewPadding(bottom: 300);
     const Key fieldKey = Key('field');
