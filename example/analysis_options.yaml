@@ -1,6 +1,10 @@
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
+  errors:
+    # The example supports Flutter versions older than 3.47, which do not have
+    # package:material_ui.
+    deprecated_member_use: ignore
   exclude:
     - build/**
     - android/**

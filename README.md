@@ -29,7 +29,9 @@ Future<T?> showAlignedDialog<T>({
 
 The last seven parameters are what's different from the built-in showDialog function. The **followerAnchor** and **targetAnchor** tell how the dialog and the original widget should be aligned, similar to the CompositedTransformFollower widget: the followerAnchor point of the dialog is placed on the targetAnchor point of the widget. The **offset** is for additional fine control over how the dialog is positioned.
 
-**avoidOverflow** will shift the dialog as little as possible to avoid painting the dialog outside of the screen, if set to true.
+**avoidOverflow** will shift the dialog as little as possible to avoid painting the dialog outside of the screen, if set to true. The dialog also stays out of the areas covered by the keyboard and by system UI such as the status bar.
+
+**barrierLabel** is the label of the barrier for screen readers. It defaults to 'Dismiss' and is not translated, so pass your own label if your app supports other languages.
 
 **isGlobal**, if set to true, will align the dialog relative to the whole screen (inside its safe area), rendering the targetAnchor parameter irrelevant.
 

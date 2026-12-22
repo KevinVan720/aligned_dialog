@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import 'aligned_dialog.dart';
+import 'defaults.dart';
 
 /// Shows a dialog/drawer that is aligned to one of the edges of the screen and
 /// slides in from that edge.
@@ -14,7 +15,7 @@ import 'aligned_dialog.dart';
 ///
 /// The drawer is laid out inside the safe area and keeps the size of the
 /// widget returned by [builder], so give it a size (for example with a
-/// [SizedBox] or a [Drawer]) that matches the direction.
+/// [SizedBox] or a Material `Drawer`) that matches the direction.
 ///
 /// The drawer fades in while sliding in from the [direction] edge. The
 /// transition takes [duration], which defaults to 200 milliseconds.
@@ -28,7 +29,7 @@ Future<T?> showGlobalDrawer<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
-  Color? barrierColor = Colors.black54,
+  Color? barrierColor = kDefaultBarrierColor,
   String? barrierLabel,
   bool useRootNavigator = true,
   RouteSettings? routeSettings,

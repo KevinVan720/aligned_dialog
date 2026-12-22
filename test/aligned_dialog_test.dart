@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:aligned_dialog/aligned_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -423,8 +425,8 @@ void main() {
     });
 
     testWidgets(
-      'the vertical safe area limits the dialog height but avoidOverflow '
-      'uses the whole screen',
+      'the safe area limits the dialog size, and its position only with '
+      'avoidOverflow',
       (WidgetTester tester) async {
         setUpView(
           tester,
@@ -438,6 +440,18 @@ void main() {
             context: context,
             builder: dialogBuilder(size: const Size(1000, 1000)),
             avoidOverflow: true,
+          ),
+        );
+        expect(dialogRect(tester), const Rect.fromLTRB(10, 24, 800, 566));
+        await closeDialog(tester);
+
+        await open<void>(
+          tester,
+          (BuildContext context) => showAlignedDialog(
+            context: context,
+            builder: dialogBuilder(size: const Size(1000, 1000)),
+            followerAnchor: Alignment.topLeft,
+            targetAnchor: Alignment.topLeft,
           ),
         );
         // 600 - 24 - 34 = 542; horizontal padding is not applied.
@@ -680,6 +694,244 @@ void main() {
         await closeDialog(tester);
       }
     });
+  });
+
+  group('avoidOverflow', () {
+    testWidgets('keeps the dialog out of the safe area padding', (
+      WidgetTester tester,
+    ) async {
+      setUpView(
+        tester,
+        padding:
+            const FakeViewPadding(left: 10, top: 24, right: 20, bottom: 34),
+      );
+      const Rect safeArea = Rect.fromLTRB(10, 24, 780, 566);
+
+      for (final Alignment corner in const <Alignment>[
+        Alignment.topLeft,
+        Alignment.topRight,
+        Alignment.bottomLeft,
+        Alignment.bottomRight,
+      ]) {
+        await pumpTarget(
+          tester,
+          targetTopLeft:
+              corner.inscribe(kTargetSize, Offset.zero & kScreenSize).topLeft,
+        );
+        await open<void>(
+          tester,
+          (BuildContext context) => showAlignedDialog(
+            context: context,
+            builder: dialogBuilder(),
+            avoidOverflow: true,
+          ),
+        );
+        expect(
+          dialogRect(tester),
+          corner.inscribe(kDialogSize, safeArea),
+          reason: '$corner',
+        );
+        // Its content does not have to avoid the padding again.
+        expect(
+          MediaQuery.paddingOf(tester.element(find.byKey(kDialogKey))),
+          EdgeInsets.zero,
+        );
+        await closeDialog(tester);
+      }
+    });
+
+    testWidgets('keeps the dialog above the keyboard', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      await pumpTarget(tester);
+
+      Future<void> openBelow({required bool avoidOverflow, Size? size}) {
+        return open<void>(
+          tester,
+          (BuildContext context) => showAlignedDialog(
+            context: context,
+            builder: dialogBuilder(size: size ?? kDialogSize),
+            followerAnchor: Alignment.topLeft,
+            targetAnchor: Alignment.bottomLeft,
+            avoidOverflow: avoidOverflow,
+          ),
+        );
+      }
+
+      const Rect belowTarget = Rect.fromLTWH(380, 310, 100, 50);
+      await openBelow(avoidOverflow: true);
+      expect(dialogRect(tester), belowTarget);
+
+      // The keyboard opens and closes while the dialog is shown.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pump();
+      expect(dialogRect(tester), const Rect.fromLTWH(380, 250, 100, 50));
+      expect(
+        MediaQuery.viewInsetsOf(tester.element(find.byKey(kDialogKey))),
+        EdgeInsets.zero,
+      );
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pump();
+      expect(dialogRect(tester), belowTarget);
+      await closeDialog(tester);
+
+      // A dialog that is too tall is limited to the space that is left.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await openBelow(avoidOverflow: true, size: const Size(100, 500));
+      expect(dialogRect(tester), const Rect.fromLTWH(380, 0, 100, 300));
+      await closeDialog(tester);
+
+      // Without avoidOverflow, the dialog and its content are not changed.
+      await openBelow(avoidOverflow: false);
+      expect(dialogRect(tester), belowTarget);
+      expect(
+        MediaQuery.viewInsetsOf(tester.element(find.byKey(kDialogKey))),
+        const EdgeInsets.only(bottom: 300),
+      );
+    });
+
+    testWidgets('keeps global dialogs above the keyboard', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester, padding: const FakeViewPadding(top: 24));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await pumpTarget(tester);
+
+      await open<void>(
+        tester,
+        (BuildContext context) => showAlignedDialog(
+          context: context,
+          builder: dialogBuilder(),
+          followerAnchor: Alignment.bottomRight,
+          isGlobal: true,
+          avoidOverflow: true,
+        ),
+      );
+      expect(dialogRect(tester), const Rect.fromLTWH(700, 250, 100, 50));
+    });
+  });
+
+  group('on a foldable device', () {
+    const Rect leftScreen = Rect.fromLTRB(0, 0, 390, 600);
+    const Rect rightScreen = Rect.fromLTRB(410, 0, 800, 600);
+
+    void setUpFoldable(WidgetTester tester) {
+      setUpView(tester);
+      tester.view.displayFeatures = <DisplayFeature>[
+        const DisplayFeature(
+          bounds: Rect.fromLTRB(390, 0, 410, 600),
+          type: DisplayFeatureType.hinge,
+          state: DisplayFeatureState.postureFlat,
+        ),
+      ];
+    }
+
+    for (final (String side, Offset targetTopLeft, Rect screen)
+        in const <(String, Offset, Rect)>[
+      ('left', Offset(350, 290), leftScreen),
+      ('right', Offset(410, 290), rightScreen),
+    ]) {
+      testWidgets('the dialog of a target on the $side can be used', (
+        WidgetTester tester,
+      ) async {
+        setUpFoldable(tester);
+        await pumpTarget(tester, targetTopLeft: targetTopLeft);
+        final Rect targetRect = targetTopLeft & kTargetSize;
+
+        int taps = 0;
+        await open<void>(
+          tester,
+          (BuildContext context) => showAlignedDialog(
+            context: context,
+            builder: (BuildContext context) => GestureDetector(
+              onTap: () => taps++,
+              child: dialogBuilder()(context),
+            ),
+            followerAnchor: Alignment.topCenter,
+            targetAnchor: Alignment.bottomCenter,
+          ),
+        );
+        expect(
+          dialogRect(tester),
+          expectedRect(
+            targetRect,
+            Alignment.bottomCenter,
+            Alignment.topCenter,
+          ),
+        );
+        await tester.tapAt(dialogRect(tester).center);
+        expect(taps, 1);
+        await closeDialog(tester);
+
+        // Next to the hinge instead of on top of it.
+        await open<void>(
+          tester,
+          (BuildContext context) => showAlignedDialog(
+            context: context,
+            builder: dialogBuilder(),
+            avoidOverflow: true,
+          ),
+        );
+        expect(dialogRect(tester).top, 275);
+        expect(
+          dialogRect(tester).left,
+          side == 'left' ? 390 - kDialogSize.width : 410,
+        );
+        await closeDialog(tester);
+
+        // At most as large as one side.
+        await open<void>(
+          tester,
+          (BuildContext context) => showAlignedDialog(
+            context: context,
+            builder: dialogBuilder(size: const Size(1000, 1000)),
+            avoidOverflow: true,
+          ),
+        );
+        expect(dialogRect(tester), screen);
+        expect(
+          MediaQuery.displayFeaturesOf(tester.element(find.byKey(kDialogKey))),
+          isEmpty,
+        );
+      });
+    }
+  });
+
+  testWidgets('does not need a MaterialApp', (WidgetTester tester) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    setUpView(tester);
+    await tester.pumpWidget(
+      WidgetsApp(
+        color: const Color(0xFF000000),
+        pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) =>
+            PageRouteBuilder<T>(
+          settings: settings,
+          pageBuilder: (BuildContext context, _, __) => builder(context),
+        ),
+        home: const Center(
+          child: SizedBox(key: kTargetKey, width: 40, height: 20),
+        ),
+      ),
+    );
+
+    for (final Future<void> Function(BuildContext) show
+        in <Future<void> Function(BuildContext)>[
+      (BuildContext context) =>
+          showAlignedDialog(context: context, builder: dialogBuilder()),
+      (BuildContext context) =>
+          showGlobalDrawer(context: context, builder: dialogBuilder()),
+    ]) {
+      await open<void>(tester, show);
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(kDialogKey), findsOneWidget);
+      final AnimatedModalBarrier barrier =
+          tester.widget(find.byType(AnimatedModalBarrier));
+      expect(barrier.color.value, Colors.black54);
+      expect(barrier.semanticsLabel, 'Dismiss');
+      await closeDialog(tester);
+    }
+    semantics.dispose();
   });
 
   group('showAlignedDialog isGlobal', () {

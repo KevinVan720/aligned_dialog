@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
+import 'defaults.dart';
 
 /// Shows a dialog that is aligned to the widget that opens it.
 ///
@@ -22,7 +24,10 @@ import 'package:flutter/material.dart';
 ///
 /// If [avoidOverflow] is true, the dialog is shifted as little as possible to
 /// keep it inside the bounds of the navigator it is shown in, instead of being
-/// painted (partially) outside of the screen.
+/// painted (partially) outside of the screen. The dialog also stays out of the
+/// parts of the screen that are covered by the keyboard or by system UI like
+/// the status bar, and is at most as large as the space that is left. On a
+/// foldable device, it stays on the same side of the hinge as its target.
 ///
 /// If [isGlobal] is true, the dialog is aligned relative to the whole screen
 /// (more precisely, to the safe area of the navigator the dialog is pushed
@@ -38,9 +43,10 @@ import 'package:flutter/material.dart';
 ///
 /// The [barrierDismissible], [barrierColor] and [barrierLabel] arguments
 /// configure the [ModalBarrier] that is shown behind the dialog. By default,
-/// tapping the barrier dismisses the dialog, the barrier is [Colors.black54]
-/// and its semantic label is
-/// [MaterialLocalizations.modalBarrierDismissLabel].
+/// tapping the barrier dismisses the dialog, the barrier is a translucent black
+/// and its semantic label is 'Dismiss'. This label is not translated, so pass a
+/// [barrierLabel] if your app supports other languages, for example
+/// `MaterialLocalizations.of(context).modalBarrierDismissLabel`.
 ///
 /// The [useRootNavigator] argument is used to determine whether to push the
 /// dialog to the [Navigator] furthest from or nearest to the given [context].
@@ -53,8 +59,8 @@ import 'package:flutter/material.dart';
 /// a [StatefulBuilder] or a custom [StatefulWidget] if the dialog needs to
 /// update dynamically. The dialog content is laid out with loose constraints,
 /// at most as large as the screen, and is aligned using its own size. Content
-/// that expands to fill the available space (such as a [Dialog]) takes the
-/// whole screen.
+/// that expands to fill the available space (such as a Material `Dialog`) takes
+/// the whole screen.
 ///
 /// The [context] is only used when this function is called. Its widget can
 /// safely be removed from the tree while the dialog is open. The dialog keeps
@@ -68,12 +74,13 @@ import 'package:flutter/material.dart';
 ///  * [showGlobalDrawer], which shows a dialog that slides in from an edge of
 ///    the screen.
 ///  * [AlignedDialogRoute], the route used by this function.
-///  * [showDialog], which shows a dialog in the center of the screen.
+///  * [showGeneralDialog], which shows a dialog that is not aligned to a
+///    widget.
 Future<T?> showAlignedDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
-  Color? barrierColor = Colors.black54,
+  Color? barrierColor = kDefaultBarrierColor,
   String? barrierLabel,
   bool useRootNavigator = true,
   RouteSettings? routeSettings,
@@ -86,7 +93,6 @@ Future<T?> showAlignedDialog<T>({
   Duration? duration,
 }) {
   assert(_debugIsActive(context));
-  assert(debugCheckHasMaterialLocalizations(context));
 
   final NavigatorState navigator = Navigator.of(
     context,
@@ -99,7 +105,6 @@ Future<T?> showAlignedDialog<T>({
 
   return navigator.push<T>(
     AlignedDialogRoute<T>._(
-      context: context,
       builder: builder,
       followerAlignment: followerAnchor,
       // Global dialogs are aligned to the bounds of the route itself, see
@@ -175,10 +180,8 @@ bool _debugIsActive(BuildContext context) {
 class AlignedDialogRoute<T> extends RawDialogRoute<T> {
   /// Creates a dialog route whose content is aligned to `position`.
   ///
-  /// The `context` is used to look up the default `barrierLabel`
-  /// ([MaterialLocalizations.modalBarrierDismissLabel]), so it needs to have
-  /// [MaterialLocalizations] when `barrierLabel` is null. It is not used after
-  /// the constructor returns.
+  /// The `context` is not used anymore. It was used to look up the default
+  /// `barrierLabel`, which is now always 'Dismiss'.
   ///
   /// The `builder` builds the content of the dialog.
   ///
@@ -193,7 +196,8 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
   /// If `useSafeArea` is true, the dialog is laid out inside a [SafeArea].
   ///
   /// If `avoidOverflow` is true, the dialog is shifted to stay inside the
-  /// bounds of the route.
+  /// bounds of the route, and out of the parts of the screen that are covered
+  /// by the keyboard or by system UI.
   ///
   /// The `transitionsBuilder` defines how the route arrives on and leaves off
   /// the screen; it defaults to a fade transition with an ease-out curve. The
@@ -204,7 +208,7 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
     required Alignment followerAlignment,
     required Offset position,
     CapturedThemes? themes,
-    Color? barrierColor = Colors.transparent,
+    Color? barrierColor = const Color(0x00000000),
     bool barrierDismissible = true,
     String? barrierLabel,
     bool useSafeArea = false,
@@ -214,7 +218,6 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
     bool avoidOverflow = false,
     Offset offset = Offset.zero,
   }) : this._(
-          context: context,
           builder: builder,
           followerAlignment: followerAlignment,
           position: position,
@@ -233,54 +236,155 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
   // A null `position` aligns the dialog to the bounds of the route instead of
   // a point (used for global dialogs).
   AlignedDialogRoute._({
-    required BuildContext context,
     required WidgetBuilder builder,
     required Alignment followerAlignment,
     required Offset? position,
     required CapturedThemes? themes,
-    required super.barrierColor,
-    required super.barrierDismissible,
+    required Color? barrierColor,
+    required bool barrierDismissible,
     required String? barrierLabel,
     required bool useSafeArea,
-    required super.settings,
+    required RouteSettings? settings,
     required RouteTransitionsBuilder? transitionsBuilder,
     required Duration? duration,
     required bool avoidOverflow,
     required Offset offset,
-  }) : super(
-          pageBuilder: (
-            BuildContext buildContext,
-            Animation<double> animation,
-            Animation<double> secondaryAnimation,
-          ) {
-            final Widget pageChild = Builder(builder: builder);
-            Widget dialog = Builder(
-              builder: (BuildContext context) {
-                final EdgeInsets padding = MediaQuery.paddingOf(context);
-                return CustomSingleChildLayout(
-                  delegate: _AlignedDialogLayout(
-                    followerAnchor: followerAlignment,
-                    position: position,
-                    offset: offset,
-                    avoidOverflow: avoidOverflow,
-                    topPadding: padding.top,
-                    bottomPadding: padding.bottom,
-                  ),
-                  child: pageChild,
-                );
-              },
-            );
-            dialog = themes?.wrap(dialog) ?? dialog;
-            if (useSafeArea) {
-              dialog = SafeArea(child: dialog);
-            }
-            return dialog;
-          },
-          barrierLabel: barrierLabel ??
-              MaterialLocalizations.of(context).modalBarrierDismissLabel,
+  }) : this._fromPage(
+          _AlignedDialog(
+            followerAnchor: followerAlignment,
+            position: position,
+            offset: offset,
+            avoidOverflow: avoidOverflow,
+            useSafeArea: useSafeArea,
+            themes: themes,
+            child: Builder(builder: builder),
+          ),
+          barrierColor: barrierColor,
+          barrierDismissible: barrierDismissible,
+          barrierLabel: barrierLabel ?? kDefaultBarrierLabel,
+          settings: settings,
           transitionDuration: duration ?? const Duration(milliseconds: 200),
           transitionBuilder: transitionsBuilder ?? _buildFadeTransition,
         );
+
+  AlignedDialogRoute._fromPage(
+    this._page, {
+    required super.barrierColor,
+    required super.barrierDismissible,
+    required super.barrierLabel,
+    required super.settings,
+    required super.transitionDuration,
+    required super.transitionBuilder,
+  }) : super(pageBuilder: (_, __, ___) => _page);
+
+  final _AlignedDialog _page;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    if (_page.position == null || _page.useSafeArea) {
+      return super.buildPage(context, animation, secondaryAnimation);
+    }
+    // On a foldable device, RawDialogRoute only uses the part of the screen on
+    // one side of the hinge. The position of the dialog is relative to the
+    // whole overlay, and its target can be on the other side.
+    return Semantics(scopesRoute: true, explicitChildNodes: true, child: _page);
+  }
+}
+
+/// The page of an [AlignedDialogRoute].
+class _AlignedDialog extends StatelessWidget {
+  const _AlignedDialog({
+    required this.followerAnchor,
+    required this.position,
+    required this.offset,
+    required this.avoidOverflow,
+    required this.useSafeArea,
+    required this.themes,
+    required this.child,
+  });
+
+  final Alignment followerAnchor;
+  final Offset? position;
+  final Offset offset;
+  final bool avoidOverflow;
+  final bool useSafeArea;
+  final CapturedThemes? themes;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget dialog = Builder(builder: _buildLayout);
+    dialog = themes?.wrap(dialog) ?? dialog;
+    if (useSafeArea) {
+      dialog = SafeArea(child: dialog);
+    }
+    return dialog;
+  }
+
+  Widget _buildLayout(BuildContext context) {
+    final MediaQueryData mediaQuery = MediaQuery.of(context);
+    final Size screen = mediaQuery.size;
+    final Rect subScreen = _closestSubScreen(mediaQuery, position);
+
+    MediaQueryData childMediaQuery = mediaQuery.removeDisplayFeatures(
+      subScreen,
+    );
+    EdgeInsets insets = EdgeInsets.only(
+      top: mediaQuery.padding.top,
+      bottom: mediaQuery.padding.bottom,
+    );
+    if (avoidOverflow) {
+      insets = mediaQuery.padding + mediaQuery.viewInsets;
+      // The dialog stays out of the insets, so its content must not avoid them
+      // a second time.
+      childMediaQuery = childMediaQuery.copyWith(
+        padding: EdgeInsets.zero,
+        viewInsets: EdgeInsets.zero,
+      );
+    }
+
+    return CustomSingleChildLayout(
+      delegate: _AlignedDialogLayout(
+        followerAnchor: followerAnchor,
+        position: position,
+        offset: offset,
+        avoidOverflow: avoidOverflow,
+        insets: EdgeInsets.fromLTRB(
+          math.max(insets.left, subScreen.left),
+          math.max(insets.top, subScreen.top),
+          math.max(insets.right, screen.width - subScreen.right),
+          math.max(insets.bottom, screen.height - subScreen.bottom),
+        ),
+      ),
+      child: MediaQuery(data: childMediaQuery, child: child),
+    );
+  }
+}
+
+/// The part of the screen that is the closest to [position], if the screen is
+/// divided by the hinge of a foldable device. Otherwise, the whole screen.
+Rect _closestSubScreen(MediaQueryData mediaQuery, Offset? position) {
+  final Rect screen = Offset.zero & mediaQuery.size;
+  if (position == null) {
+    return screen;
+  }
+
+  double distanceTo(Rect rect) {
+    final Offset closest = Offset(
+      position.dx.clamp(rect.left, rect.right),
+      position.dy.clamp(rect.top, rect.bottom),
+    );
+    return (position - closest).distanceSquared;
+  }
+
+  return DisplayFeatureSubScreen.subScreensInBounds(
+    screen,
+    DisplayFeatureSubScreen.avoidBounds(mediaQuery),
+  ).reduce((Rect a, Rect b) => distanceTo(b) < distanceTo(a) ? b : a);
 }
 
 /// Positions the dialog inside the route.
@@ -290,8 +394,7 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
     required this.position,
     required this.offset,
     required this.avoidOverflow,
-    required this.topPadding,
-    required this.bottomPadding,
+    required this.insets,
   });
 
   /// The point of the dialog that is placed on [position].
@@ -308,22 +411,17 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
   final Offset offset;
 
   /// Whether to shift the dialog so that it stays inside the bounds of this
-  /// layout.
+  /// layout, deflated by the [insets].
   final bool avoidOverflow;
 
-  /// Top padding of the unsafe area, which limits the height of the dialog.
-  final double topPadding;
-
-  /// Bottom padding of the unsafe area, which limits the height of the dialog.
-  final double bottomPadding;
+  /// The edges of this layout that are not available to the dialog, which limit
+  /// its size.
+  final EdgeInsets insets;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
-    // The dialog can be at most as large as the route, minus the vertical
-    // padding of the unsafe area.
-    return BoxConstraints.loose(constraints.biggest).deflate(
-      EdgeInsets.only(top: topPadding, bottom: bottomPadding),
-    );
+    // The dialog can be at most as large as the available part of the route.
+    return BoxConstraints.loose(constraints.biggest).deflate(insets);
   }
 
   @override
@@ -336,8 +434,14 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
     // Not using clampDouble: if the dialog is larger than the available space,
     // it is aligned with the right/bottom edge, as it has always been.
     return Offset(
-      math.min(math.max(result.dx, 0.0), size.width - childSize.width),
-      math.min(math.max(result.dy, 0.0), size.height - childSize.height),
+      math.min(
+        math.max(result.dx, insets.left),
+        size.width - insets.right - childSize.width,
+      ),
+      math.min(
+        math.max(result.dy, insets.top),
+        size.height - insets.bottom - childSize.height,
+      ),
     );
   }
 
@@ -347,8 +451,7 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
         position != oldDelegate.position ||
         offset != oldDelegate.offset ||
         avoidOverflow != oldDelegate.avoidOverflow ||
-        topPadding != oldDelegate.topPadding ||
-        bottomPadding != oldDelegate.bottomPadding;
+        insets != oldDelegate.insets;
   }
 }
 
@@ -362,8 +465,5 @@ Widget _buildFadeTransition(
   Animation<double> secondaryAnimation,
   Widget child,
 ) {
-  return FadeTransition(
-    opacity: animation.drive(_easeOutTween),
-    child: child,
-  );
+  return FadeTransition(opacity: animation.drive(_easeOutTween), child: child);
 }
