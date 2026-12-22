@@ -1,5 +1,5 @@
 name: example
-description: A new Flutter project.
+description: Example app of the aligned_dialog package.
 
 # The following line prevents the package from being accidentally published to
 # pub.dev using `pub publish`. This is preferred for private packages.
@@ -33,7 +33,7 @@ dependencies:
     path: ../
 
 dev_dependencies:
-  flutter_lints: ^6.0.0
+  flutter_lints: ">=5.0.0 <7.0.0"
   flutter_test:
     sdk: flutter
 

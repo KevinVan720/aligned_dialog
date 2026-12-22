@@ -52,3 +52,8 @@ Update dependence
 ## 0.0.11
 
 * Add `flipOnOverflow` to `showAlignedDialog`. If it is true, a dialog that does not fit on the preferred side of its target is shown on the other side, for example above a button instead of below it. It is false by default.
+
+## 0.0.12
+
+* New README with pictures and a recipe for each use case, and a new example.
+* Document that the child of a `transitionsBuilder` is as large as the screen, and how to animate only the dialog. The package itself did not change.
