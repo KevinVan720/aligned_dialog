@@ -36,3 +36,10 @@ Update dependence
 * Fix `CurvedAnimation`s of the default and drawer transitions not being disposed.
 * Throw a descriptive error when `showAlignedDialog` is called with a `BuildContext` that is no longer valid.
 * Add API documentation, tests and lints, and update the example.
+
+## 0.0.9
+
+* The package no longer depends on the Material library, so it works in apps that use `package:material_ui`, `package:flutter/material.dart` or neither. Before, opening a dialog in a `material_ui` app threw a "No MaterialLocalizations found" error.
+* The default `barrierLabel` is now always 'Dismiss'. Before, it was `MaterialLocalizations.modalBarrierDismissLabel`. If your app supports other languages, pass a translated `barrierLabel`.
+* `avoidOverflow` now keeps the dialog out of the parts of the screen that are covered by the keyboard and by system UI such as the status bar or a notch, and limits its size to the space that is left. The `MediaQuery` padding and view insets are removed for the content of the dialog, so that it does not avoid them twice.
+* Fix dialogs of a target on the right or bottom screen of a foldable device: they could not be tapped, and were moved to the other screen by `avoidOverflow`.
