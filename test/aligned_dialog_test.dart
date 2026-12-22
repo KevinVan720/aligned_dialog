@@ -780,15 +780,6 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await openBelow(avoidOverflow: true, size: const Size(100, 500));
       expect(dialogRect(tester), const Rect.fromLTWH(380, 0, 100, 300));
-      await closeDialog(tester);
-
-      // Without avoidOverflow, the dialog and its content are not changed.
-      await openBelow(avoidOverflow: false);
-      expect(dialogRect(tester), belowTarget);
-      expect(
-        MediaQuery.viewInsetsOf(tester.element(find.byKey(kDialogKey))),
-        const EdgeInsets.only(bottom: 300),
-      );
     });
 
     testWidgets('keeps global dialogs above the keyboard', (
@@ -809,6 +800,313 @@ void main() {
         ),
       );
       expect(dialogRect(tester), const Rect.fromLTWH(700, 250, 100, 50));
+    });
+  });
+
+  group('with a keyboard', () {
+    const FakeViewPadding keyboard = FakeViewPadding(bottom: 300);
+    const Key fieldKey = Key('field');
+
+    testWidgets('stays above it without avoidOverflow', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      await pumpTarget(tester);
+      await open<void>(
+        tester,
+        (BuildContext context) => showAlignedDialog(
+          context: context,
+          builder: dialogBuilder(),
+          followerAnchor: Alignment.topLeft,
+          targetAnchor: Alignment.bottomLeft,
+        ),
+      );
+      const Rect belowTarget = Rect.fromLTWH(380, 310, 100, 50);
+      expect(dialogRect(tester), belowTarget);
+
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), const Rect.fromLTWH(380, 250, 100, 50));
+      expect(
+        MediaQuery.viewInsetsOf(tester.element(find.byKey(kDialogKey))),
+        EdgeInsets.zero,
+      );
+
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), belowTarget);
+    });
+
+    testWidgets('does not move a dialog that it does not cover', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      // The dialog is partially outside of the top left corner.
+      await pumpTarget(tester, targetTopLeft: Offset.zero);
+      await open<void>(
+        tester,
+        (BuildContext context) =>
+            showAlignedDialog(context: context, builder: dialogBuilder()),
+      );
+      const Rect rect = Rect.fromLTWH(-30, -15, 100, 50);
+      expect(dialogRect(tester), rect);
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), rect);
+    });
+
+    testWidgets('stays above it if the dialog is global or a drawer', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      await pumpTarget(tester);
+      await open<void>(
+        tester,
+        (BuildContext context) => showAlignedDialog(
+          context: context,
+          builder: dialogBuilder(),
+          followerAnchor: Alignment.bottomRight,
+          isGlobal: true,
+        ),
+      );
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), const Rect.fromLTWH(700, 250, 100, 50));
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await closeDialog(tester);
+
+      await open<void>(
+        tester,
+        (BuildContext context) => showGlobalDrawer(
+          context: context,
+          builder: dialogBuilder(size: const Size(100, double.infinity)),
+        ),
+      );
+      expect(dialogRect(tester), const Rect.fromLTWH(0, 0, 100, 600));
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), const Rect.fromLTWH(0, 0, 100, 300));
+    });
+
+    testWidgets('a field in a tall scrollable dialog is scrolled into view', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      await pumpTarget(tester);
+      await open<void>(
+        tester,
+        (BuildContext context) => showAlignedDialog(
+          context: context,
+          builder: (BuildContext context) => const Material(
+            key: kDialogKey,
+            child: SizedBox(
+              width: 200,
+              child: SingleChildScrollView(
+                child: Column(
+                  children: <Widget>[
+                    SizedBox(height: 400),
+                    TextField(key: fieldKey),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(fieldKey));
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester).top, 0);
+      expect(dialogRect(tester).bottom, 300);
+      expect(
+          tester.getRect(find.byKey(fieldKey)).bottom, lessThanOrEqualTo(300));
+    });
+
+    testWidgets('a Material Dialog does not avoid it twice', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      await pumpTarget(tester);
+      Widget build(BuildContext context) => const Dialog(
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(key: kDialogKey, width: 300, height: 100),
+          );
+      await open<void>(
+        tester,
+        (BuildContext context) => showDialog(context: context, builder: build),
+      );
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      final Rect expected = dialogRect(tester);
+      expect(expected.bottom, lessThanOrEqualTo(300));
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await closeDialog(tester);
+
+      await open<void>(
+        tester,
+        (BuildContext context) => showAlignedDialog(
+          context: context,
+          builder: build,
+          isGlobal: true,
+        ),
+      );
+      tester.view.viewInsets = keyboard;
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), expected);
+    });
+  });
+
+  group('when the target moves', () {
+    const Offset aboveTarget = Offset(0, -50);
+
+    /// Pumps an app with a target at the bottom of a [Scaffold], which is above
+    /// the keyboard, and opens a dialog above that target.
+    Future<void> openAboveTarget(
+      WidgetTester tester, {
+      ValueNotifier<bool>? showTarget,
+      bool avoidOverflow = false,
+    }) async {
+      final ValueNotifier<bool> show = showTarget ?? ValueNotifier<bool>(true);
+      if (showTarget == null) {
+        addTearDown(show.dispose);
+      }
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: show,
+                builder: (_, bool show, __) => show
+                    ? const SizedBox(key: kTargetKey, width: 100, height: 20)
+                    : const SizedBox(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await open<void>(
+        tester,
+        (BuildContext context) => showAlignedDialog(
+          context: context,
+          builder: dialogBuilder(),
+          followerAnchor: Alignment.bottomLeft,
+          targetAnchor: Alignment.topLeft,
+          avoidOverflow: avoidOverflow,
+        ),
+      );
+    }
+
+    void expectAboveTarget(WidgetTester tester) {
+      expect(
+        dialogRect(tester).topLeft,
+        tester.getTopLeft(find.byKey(kTargetKey, skipOffstage: false)) +
+            aboveTarget,
+      );
+    }
+
+    for (final bool avoidOverflow in <bool>[false, true]) {
+      testWidgets(
+          'follows it when the keyboard closes and opens '
+          '(avoidOverflow: $avoidOverflow)', (WidgetTester tester) async {
+        setUpView(tester);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await openAboveTarget(tester, avoidOverflow: avoidOverflow);
+        expect(dialogRect(tester), const Rect.fromLTWH(350, 230, 100, 50));
+
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await tester.pumpAndSettle();
+        expect(dialogRect(tester), const Rect.fromLTWH(350, 530, 100, 50));
+        expectAboveTarget(tester);
+
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pumpAndSettle();
+        expect(dialogRect(tester), const Rect.fromLTWH(350, 230, 100, 50));
+      });
+    }
+
+    testWidgets('follows it when the window is resized', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      await openAboveTarget(tester);
+      expectAboveTarget(tester);
+      tester.view.physicalSize = const Size(600, 800);
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), const Rect.fromLTWH(250, 730, 100, 50));
+      expectAboveTarget(tester);
+    });
+
+    testWidgets('follows it if it is animated after the resize', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await pumpTarget(tester);
+      // A Material Dialog animates its padding when the keyboard closes.
+      await open<void>(
+        tester,
+        (BuildContext context) => showDialog(
+          context: context,
+          builder: (BuildContext context) => Dialog(
+            child: Builder(
+              key: const Key('inner'),
+              builder: (BuildContext context) =>
+                  const SizedBox(width: 300, height: 100),
+            ),
+          ),
+        ),
+      );
+      final Finder inner = find.byKey(const Key('inner'));
+      showAlignedDialog<void>(
+        context: tester.element(inner),
+        builder: dialogBuilder(),
+        followerAnchor: Alignment.topLeft,
+        targetAnchor: Alignment.topLeft,
+      ).ignore();
+      await tester.pumpAndSettle();
+      final Offset before = tester.getTopLeft(inner);
+      expect(dialogRect(tester).topLeft, before);
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(inner), isNot(before));
+      expect(dialogRect(tester).topLeft, tester.getTopLeft(inner));
+    });
+
+    testWidgets('follows it after a resize while a page covers the dialog', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      await openAboveTarget(tester);
+      final NavigatorState navigator = tester.state(find.byType(Navigator));
+      navigator
+          .push(
+            MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+          )
+          .ignore();
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(600, 800);
+      await tester.pumpAndSettle();
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), const Rect.fromLTWH(250, 730, 100, 50));
+      expectAboveTarget(tester);
+    });
+
+    testWidgets('keeps its last position if the target is removed', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      final ValueNotifier<bool> showTarget = ValueNotifier<bool>(true);
+      addTearDown(showTarget.dispose);
+      await openAboveTarget(tester, showTarget: showTarget);
+      final Rect before = dialogRect(tester);
+      showTarget.value = false;
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(600, 800);
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), before);
+      expect(tester.takeException(), isNull);
     });
   });
 

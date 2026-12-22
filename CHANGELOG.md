@@ -43,3 +43,8 @@ Update dependence
 * The default `barrierLabel` is now always 'Dismiss'. Before, it was `MaterialLocalizations.modalBarrierDismissLabel`. If your app supports other languages, pass a translated `barrierLabel`.
 * `avoidOverflow` now keeps the dialog out of the parts of the screen that are covered by the keyboard and by system UI such as the status bar or a notch, and limits its size to the space that is left. The `MediaQuery` padding and view insets are removed for the content of the dialog, so that it does not avoid them twice.
 * Fix dialogs of a target on the right or bottom screen of a foldable device: they could not be tapped, and were moved to the other screen by `avoidOverflow`.
+
+## 0.0.10
+
+* Dialogs now always stay above the keyboard. Before, the keyboard covered them unless `avoidOverflow` was true. This includes `isGlobal` dialogs and `showGlobalDrawer`. While the keyboard is open, a dialog is at most as tall as the space above it, so use a scroll view if the content may not fit. The bottom view inset is removed from the `MediaQuery` of the content, so that it does not avoid the keyboard twice.
+* Dialogs now stay with their target when it moves because the keyboard opens or closes, the window is resized or the device is rotated. Before, a dialog that was opened while typing was left behind when the keyboard closed.

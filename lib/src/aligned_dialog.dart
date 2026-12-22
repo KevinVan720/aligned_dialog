@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'defaults.dart';
@@ -25,9 +26,14 @@ import 'defaults.dart';
 /// If [avoidOverflow] is true, the dialog is shifted as little as possible to
 /// keep it inside the bounds of the navigator it is shown in, instead of being
 /// painted (partially) outside of the screen. The dialog also stays out of the
-/// parts of the screen that are covered by the keyboard or by system UI like
-/// the status bar, and is at most as large as the space that is left. On a
-/// foldable device, it stays on the same side of the hinge as its target.
+/// parts of the screen that are covered by system UI like the status bar, and
+/// is at most as large as the space that is left. On a foldable device, it stays
+/// on the same side of the hinge as its target.
+///
+/// The dialog always stays above the keyboard, whether [avoidOverflow] is true
+/// or not. While the keyboard is open, the dialog is at most as tall as the
+/// space above it, so use a scroll view if its content may not fit. The content
+/// does not have to avoid [MediaQueryData.viewInsets] itself.
 ///
 /// If [isGlobal] is true, the dialog is aligned relative to the whole screen
 /// (more precisely, to the safe area of the navigator the dialog is pushed
@@ -62,9 +68,11 @@ import 'defaults.dart';
 /// that expands to fill the available space (such as a Material `Dialog`) takes
 /// the whole screen.
 ///
-/// The [context] is only used when this function is called. Its widget can
-/// safely be removed from the tree while the dialog is open. The dialog keeps
-/// the position that the target had when the dialog was opened.
+/// The dialog stays with its target when the target moves because the keyboard
+/// opens or closes, the window is resized or the device is rotated. It does not
+/// follow other movements of the target, such as scrolling. The widget of the
+/// [context] can safely be removed from the tree while the dialog is open. In
+/// that case, the dialog keeps the last position of the target.
 ///
 /// Returns a [Future] that resolves to the value (if any) that was passed to
 /// [Navigator.pop] when the dialog was closed.
@@ -111,6 +119,9 @@ Future<T?> showAlignedDialog<T>({
       // _AlignedDialogLayout.
       position:
           isGlobal ? null : _targetPosition(context, navigator, targetAnchor),
+      findPosition: isGlobal
+          ? null
+          : () => _currentTargetPosition(context, navigator, targetAnchor),
       themes: themes,
       barrierColor: barrierColor,
       barrierDismissible: barrierDismissible,
@@ -148,6 +159,23 @@ Offset _targetPosition(
     targetAnchor.alongSize(targetBox.size),
     ancestor: overlay,
   );
+}
+
+/// The [_targetPosition], or null if the target is not on the screen anymore.
+Offset? _currentTargetPosition(
+  BuildContext context,
+  NavigatorState navigator,
+  Alignment targetAnchor,
+) {
+  if (!context.mounted || !navigator.mounted) {
+    return null;
+  }
+  final RenderObject? target = context.findRenderObject();
+  if (target is! RenderBox || !target.attached || !target.hasSize) {
+    return null;
+  }
+  final Offset position = _targetPosition(context, navigator, targetAnchor);
+  return position.isFinite ? position : null;
 }
 
 bool _debugIsActive(BuildContext context) {
@@ -197,7 +225,7 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
   ///
   /// If `avoidOverflow` is true, the dialog is shifted to stay inside the
   /// bounds of the route, and out of the parts of the screen that are covered
-  /// by the keyboard or by system UI.
+  /// by system UI. The dialog always stays above the keyboard.
   ///
   /// The `transitionsBuilder` defines how the route arrives on and leaves off
   /// the screen; it defaults to a fade transition with an ease-out curve. The
@@ -221,6 +249,7 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
           builder: builder,
           followerAlignment: followerAlignment,
           position: position,
+          findPosition: null,
           themes: themes,
           barrierColor: barrierColor,
           barrierDismissible: barrierDismissible,
@@ -239,6 +268,7 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
     required WidgetBuilder builder,
     required Alignment followerAlignment,
     required Offset? position,
+    required Offset? Function()? findPosition,
     required CapturedThemes? themes,
     required Color? barrierColor,
     required bool barrierDismissible,
@@ -253,6 +283,7 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
           _AlignedDialog(
             followerAnchor: followerAlignment,
             position: position,
+            findPosition: findPosition,
             offset: offset,
             avoidOverflow: avoidOverflow,
             useSafeArea: useSafeArea,
@@ -296,10 +327,11 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
 }
 
 /// The page of an [AlignedDialogRoute].
-class _AlignedDialog extends StatelessWidget {
+class _AlignedDialog extends StatefulWidget {
   const _AlignedDialog({
     required this.followerAnchor,
     required this.position,
+    required this.findPosition,
     required this.offset,
     required this.avoidOverflow,
     required this.useSafeArea,
@@ -308,7 +340,13 @@ class _AlignedDialog extends StatelessWidget {
   });
 
   final Alignment followerAnchor;
+
+  /// The position of the target when the dialog was opened.
   final Offset? position;
+
+  /// Returns the current position of the target, or null if it has none.
+  final Offset? Function()? findPosition;
+
   final Offset offset;
   final bool avoidOverflow;
   final bool useSafeArea;
@@ -316,10 +354,82 @@ class _AlignedDialog extends StatelessWidget {
   final Widget child;
 
   @override
+  State<_AlignedDialog> createState() => _AlignedDialogState();
+}
+
+class _AlignedDialogState extends State<_AlignedDialog>
+    with WidgetsBindingObserver {
+  late Offset? _position = widget.position;
+
+  /// Whether [_followTarget] runs after the current or next frame.
+  bool _isFollowing = false;
+
+  /// Whether another route is on top of the dialog.
+  bool _isCovered = false;
+
+  /// Whether the metrics changed while the dialog was covered. If the route on
+  /// top is opaque, the target was not laid out with the new metrics.
+  bool _changedWhileCovered = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isCovered = !(ModalRoute.isCurrentOf(context) ?? true);
+    if (!_isCovered && _changedWhileCovered) {
+      _changedWhileCovered = false;
+      _scheduleFollowTarget();
+    }
+  }
+
+  @override
+  void didChangeMetrics() {
+    _changedWhileCovered = _isCovered;
+    _scheduleFollowTarget();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _scheduleFollowTarget() {
+    if (_isFollowing || widget.findPosition == null) {
+      return;
+    }
+    _isFollowing = true;
+    // The new position of the target is only known after the layout.
+    WidgetsBinding.instance.addPostFrameCallback(_followTarget);
+  }
+
+  void _followTarget(Duration _) {
+    _isFollowing = false;
+    if (!mounted) {
+      return;
+    }
+    final Offset? position = widget.findPosition!();
+    final bool hasMoved = position != null && position != _position;
+    if (hasMoved) {
+      setState(() => _position = position);
+    }
+    // The target can move for longer than the metrics change, for example if it
+    // is in a Material Dialog, which animates its padding.
+    if (hasMoved || SchedulerBinding.instance.transientCallbackCount > 0) {
+      _scheduleFollowTarget();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     Widget dialog = Builder(builder: _buildLayout);
-    dialog = themes?.wrap(dialog) ?? dialog;
-    if (useSafeArea) {
+    dialog = widget.themes?.wrap(dialog) ?? dialog;
+    if (widget.useSafeArea) {
       dialog = SafeArea(child: dialog);
     }
     return dialog;
@@ -328,19 +438,20 @@ class _AlignedDialog extends StatelessWidget {
   Widget _buildLayout(BuildContext context) {
     final MediaQueryData mediaQuery = MediaQuery.of(context);
     final Size screen = mediaQuery.size;
-    final Rect subScreen = _closestSubScreen(mediaQuery, position);
+    final Rect subScreen = _closestSubScreen(mediaQuery, _position);
 
-    MediaQueryData childMediaQuery = mediaQuery.removeDisplayFeatures(
-      subScreen,
-    );
+    // The dialog stays out of the insets, so its content must not avoid them a
+    // second time.
+    MediaQueryData childMediaQuery =
+        mediaQuery.removeDisplayFeatures(subScreen).copyWith(
+              viewInsets: mediaQuery.viewInsets.copyWith(bottom: 0),
+            );
     EdgeInsets insets = EdgeInsets.only(
       top: mediaQuery.padding.top,
-      bottom: mediaQuery.padding.bottom,
+      bottom: mediaQuery.padding.bottom + mediaQuery.viewInsets.bottom,
     );
-    if (avoidOverflow) {
+    if (widget.avoidOverflow) {
       insets = mediaQuery.padding + mediaQuery.viewInsets;
-      // The dialog stays out of the insets, so its content must not avoid them
-      // a second time.
       childMediaQuery = childMediaQuery.copyWith(
         padding: EdgeInsets.zero,
         viewInsets: EdgeInsets.zero,
@@ -349,10 +460,11 @@ class _AlignedDialog extends StatelessWidget {
 
     return CustomSingleChildLayout(
       delegate: _AlignedDialogLayout(
-        followerAnchor: followerAnchor,
-        position: position,
-        offset: offset,
-        avoidOverflow: avoidOverflow,
+        followerAnchor: widget.followerAnchor,
+        position: _position,
+        offset: widget.offset,
+        avoidOverflow: widget.avoidOverflow,
+        keyboardHeight: mediaQuery.viewInsets.bottom,
         insets: EdgeInsets.fromLTRB(
           math.max(insets.left, subScreen.left),
           math.max(insets.top, subScreen.top),
@@ -360,7 +472,7 @@ class _AlignedDialog extends StatelessWidget {
           math.max(insets.bottom, screen.height - subScreen.bottom),
         ),
       ),
-      child: MediaQuery(data: childMediaQuery, child: child),
+      child: MediaQuery(data: childMediaQuery, child: widget.child),
     );
   }
 }
@@ -394,6 +506,7 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
     required this.position,
     required this.offset,
     required this.avoidOverflow,
+    required this.keyboardHeight,
     required this.insets,
   });
 
@@ -414,6 +527,10 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
   /// layout, deflated by the [insets].
   final bool avoidOverflow;
 
+  /// The height of the part of this layout that is covered by the keyboard,
+  /// which the dialog avoids even if [avoidOverflow] is false.
+  final double keyboardHeight;
+
   /// The edges of this layout that are not available to the dialog, which limit
   /// its size.
   final EdgeInsets insets;
@@ -429,7 +546,13 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
     final Offset anchor = position ?? followerAnchor.alongSize(size);
     final Offset result = anchor - followerAnchor.alongSize(childSize) + offset;
     if (!avoidOverflow) {
-      return result;
+      if (keyboardHeight <= 0) {
+        return result;
+      }
+      return Offset(
+        result.dx,
+        math.min(result.dy, size.height - keyboardHeight - childSize.height),
+      );
     }
     // Not using clampDouble: if the dialog is larger than the available space,
     // it is aligned with the right/bottom edge, as it has always been.
@@ -451,6 +574,7 @@ class _AlignedDialogLayout extends SingleChildLayoutDelegate {
         position != oldDelegate.position ||
         offset != oldDelegate.offset ||
         avoidOverflow != oldDelegate.avoidOverflow ||
+        keyboardHeight != oldDelegate.keyboardHeight ||
         insets != oldDelegate.insets;
   }
 }
