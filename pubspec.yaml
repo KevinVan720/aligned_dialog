@@ -1,6 +1,6 @@
 name: aligned_dialog
 description: Show a locally/globally aligned dialog with custom transition animation.
-version: 0.0.10
+version: 0.0.11
 homepage: https://github.com/KevinVan720/aligned_dialog
 repository: https://github.com/KevinVan720/aligned_dialog
 topics:
