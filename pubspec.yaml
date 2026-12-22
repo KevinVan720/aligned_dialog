@@ -1,13 +1,25 @@
 name: aligned_dialog
-description: Show a locally/globally aligned dialog with custom transition animation.
-version: 0.0.11
+description: >-
+  Show dialogs, menus and drawers aligned to the widget that opens them or to
+  the screen, with overflow handling and custom transitions.
+version: 0.0.12
 homepage: https://github.com/KevinVan720/aligned_dialog
 repository: https://github.com/KevinVan720/aligned_dialog
+issue_tracker: https://github.com/KevinVan720/aligned_dialog/issues
 topics:
   - dialog
   - popup
   - overlay
   - drawer
+screenshots:
+  - description: A menu below the button that opened it.
+    path: screenshots/menu.png
+  - description: The same menu above a button at the bottom of the screen.
+    path: screenshots/flip.png
+  - description: A form below the button that opened it.
+    path: screenshots/form.png
+  - description: A drawer that slides in from the left.
+    path: screenshots/drawer.png
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -18,7 +30,7 @@ dependencies:
     sdk: flutter
 
 dev_dependencies:
-  flutter_lints: ^6.0.0
+  flutter_lints: ">=5.0.0 <7.0.0"
   flutter_test:
     sdk: flutter
 

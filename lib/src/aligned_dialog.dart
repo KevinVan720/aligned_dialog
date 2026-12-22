@@ -62,6 +62,14 @@ import 'defaults.dart';
 /// specifies how long this transition takes, and defaults to 200
 /// milliseconds.
 ///
+/// The child of the [transitionsBuilder] is the page that contains the dialog,
+/// which is as large as the screen. This means that a [SlideTransition] moves
+/// the dialog by a fraction of the screen, and that a [ScaleTransition] scales
+/// it around a point of the screen. To animate the dialog relative to its own
+/// size, for example to scale it around one of its corners, wrap the widget
+/// returned by [builder] in a transition that uses the [ModalRoute.animation]
+/// of `ModalRoute.of(context)`.
+///
 /// The [barrierDismissible], [barrierColor] and [barrierLabel] arguments
 /// configure the [ModalBarrier] that is shown behind the dialog. By default,
 /// tapping the barrier dismisses the dialog, the barrier is a translucent black

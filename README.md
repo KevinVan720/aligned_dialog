@@ -1,87 +1,208 @@
 # aligned_dialog
 
-A Flutter package that allows you to open a dialog aligned with its associated widget.
+[![pub package](https://img.shields.io/pub/v/aligned_dialog.svg)](https://pub.dev/packages/aligned_dialog)
+[![CI](https://github.com/KevinVan720/aligned_dialog/actions/workflows/ci.yml/badge.svg)](https://github.com/KevinVan720/aligned_dialog/actions/workflows/ci.yml)
 
-## Getting Started
+Show a dialog right next to the widget that opens it, instead of in the center of the screen.
 
-You can open a dialog in Flutter using the showDialog function. That dialog is almost always a Dialog widget that is centered on the screen. This behavior is not so desired on large screen devices. This package allows you to align the dialog around the widget that opens it.
+| | |
+| --- | --- |
+| ![A menu below the button that opened it](https://raw.githubusercontent.com/KevinVan720/aligned_dialog/main/screenshots/menu.png) | ![The same menu above a button at the bottom of the screen](https://raw.githubusercontent.com/KevinVan720/aligned_dialog/main/screenshots/flip.png) |
+| ![A form below the button that opened it](https://raw.githubusercontent.com/KevinVan720/aligned_dialog/main/screenshots/form.png) | ![A drawer that slides in from the left](https://raw.githubusercontent.com/KevinVan720/aligned_dialog/main/screenshots/drawer.png) |
 
-Below is the interface of the showAlignedDialog function:
+* **Any alignment** between the dialog and its target, or the screen.
+* **Stays on the screen:** it can move to the other side of its target, or shift to fit.
+* **Stays above the keyboard**, and with its target when the window is resized or the device is rotated.
+* **Drawers** from any edge, without a `Scaffold`.
+* **Returns a result**, like `showDialog`.
+* **No dependency on a design library:** use it with `package:flutter/material.dart`, `package:material_ui` or your own widgets.
 
-```dart
-Future<T?> showAlignedDialog<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-  bool barrierDismissible = true,
-  Color? barrierColor = Colors.black54,
-  String? barrierLabel,
-  bool useRootNavigator = true,
-  RouteSettings? routeSettings,
-  Alignment followerAnchor = Alignment.center,
-  Alignment targetAnchor = Alignment.center,
-  Offset offset = Offset.zero,
-  bool avoidOverflow = false,
-  bool flipOnOverflow = false,
-  bool isGlobal = false,
-  RouteTransitionsBuilder? transitionsBuilder,
-  Duration? duration,
-})
-```
+## Getting started
 
-The last eight parameters are what's different from the built-in showDialog function. The **followerAnchor** and **targetAnchor** tell how the dialog and the original widget should be aligned, similar to the CompositedTransformFollower widget: the followerAnchor point of the dialog is placed on the targetAnchor point of the widget. The **offset** is for additional fine control over how the dialog is positioned.
-
-**avoidOverflow** will shift the dialog as little as possible to avoid painting the dialog outside of the screen, if set to true. The dialog also stays out of the areas covered by system UI such as the status bar.
-
-**flipOnOverflow**, if set to true, will show the dialog on the other side of the widget when it does not fit on the preferred side. For example, a dropdown that opens below a button opens above it near the bottom of the screen. The anchors and the offset are mirrored for this. If the dialog fits on neither side, the one with more space is used. Set **avoidOverflow** to true as well to shift the dialog in that case.
-
-The dialog always stays above the software keyboard, also if **avoidOverflow** is false. While the keyboard is open, the dialog is at most as tall as the space above it, so wrap the content in a `SingleChildScrollView` if it may not fit.
-
-**barrierLabel** is the label of the barrier for screen readers. It defaults to 'Dismiss' and is not translated, so pass your own label if your app supports other languages.
-
-**isGlobal**, if set to true, will align the dialog relative to the whole screen (inside its safe area), rendering the targetAnchor parameter irrelevant.
-
-**transitionsBuilder** tells how the dialog shows up and dismisses. The default behavior is a fade transition, but you can add more animations like sliding easily. **duration** specifies how long this transition takes.
-
-The dialog is aligned to the widget of the `context` that you pass, so use the context of the widget that opens the dialog, for example with a `Builder`:
+Call `showAlignedDialog` with the `context` of the widget that opens the dialog. A `Builder` around a button provides that context:
 
 ```dart
+import 'package:aligned_dialog/aligned_dialog.dart';
+
 Builder(
-  builder: (BuildContext context) {
-    return ElevatedButton(
-      onPressed: () async {
-        final String? result = await showAlignedDialog<String>(
-          context: context,
-          builder: (BuildContext context) => TextButton(
-            onPressed: () => Navigator.of(context).pop('Hello'),
-            child: const Text('Close'),
-          ),
-          // Open the dialog right below the button, left edges aligned.
-          followerAnchor: Alignment.topLeft,
-          targetAnchor: Alignment.bottomLeft,
-          // Open it above the button if there is no space below.
-          flipOnOverflow: true,
-          avoidOverflow: true,
-        );
-        debugPrint('Dialog closed with $result');
-      },
-      child: const Text('Show dialog'),
-    );
-  },
+  builder: (context) => ElevatedButton(
+    onPressed: () => showAlignedDialog<void>(
+      context: context,
+      followerAnchor: Alignment.topLeft,
+      targetAnchor: Alignment.bottomLeft,
+      builder: (context) => const Material(
+        elevation: 4,
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('Right below the button'),
+        ),
+      ),
+    ),
+    child: const Text('Open'),
+  ),
 )
 ```
 
-To show a drawer that slides in from one of the edges of the screen, use `showGlobalDrawer`:
+The `followerAnchor` point of the dialog goes on the `targetAnchor` point of the widget. Here, the top left corner of the dialog goes on the bottom left corner of the button. Both are the center by default.
+
+The dialog only shows what your `builder` returns. Wrap it in a `Material` or a `Card` to give it a background.
+
+## Recipes
+
+### A menu that returns the choice
 
 ```dart
-showGlobalDrawer(
+final order = await showAlignedDialog<String>(
   context: context,
-  builder: (BuildContext context) => const Drawer(child: Text('Drawer')),
-  direction: AxisDirection.right,
+  followerAnchor: Alignment.topLeft,
+  targetAnchor: Alignment.bottomLeft,
+  offset: const Offset(0, 4), // A gap below the button.
+  flipOnOverflow: true,
+  avoidOverflow: true,
+  barrierColor: Colors.transparent,
+  builder: (context) => Material(
+    elevation: 4,
+    child: SizedBox(
+      width: 160,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final order in ['Name', 'Date', 'Size'])
+            ListTile(
+              title: Text(order),
+              onTap: () => Navigator.of(context).pop(order),
+            ),
+        ],
+      ),
+    ),
+  ),
 );
 ```
 
-You can find more examples in the example folder.
+The result is null if the dialog was dismissed.
 
-![example1](https://i.imgur.com/y7OFoJ8.gif)
+### Keep the dialog on the screen
 
-![example2](https://i.imgur.com/wbBSpwy.gif)
+* `flipOnOverflow` shows the dialog on the other side of its target if it does not fit on the preferred side. A menu that opens below a button then opens above it near the bottom of the screen. The anchors and the offset are mirrored for this. If it fits on neither side, the one with more space is used.
+* `avoidOverflow` shifts the dialog as little as possible to keep it on the screen, and out of areas covered by system UI like the status bar.
+
+Use both for menus. They are off by default.
+
+### A form with a text field
+
+The dialog always stays above the software keyboard. While the keyboard is open, the dialog is at most as tall as the space above it, so put the content in a scroll view if it may not fit:
+
+```dart
+showAlignedDialog<String>(
+  context: context,
+  followerAnchor: Alignment.topLeft,
+  targetAnchor: Alignment.bottomLeft,
+  avoidOverflow: true,
+  builder: (context) => Material(
+    child: SizedBox(
+      width: 280,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: TextField(
+          autofocus: true,
+          onSubmitted: (note) => Navigator.of(context).pop(note),
+        ),
+      ),
+    ),
+  ),
+);
+```
+
+### A dialog aligned to the screen
+
+With `isGlobal`, the `followerAnchor` is used for the screen as well, and the `targetAnchor` is ignored. This shows a message at the bottom of the screen, inside its safe area:
+
+```dart
+showAlignedDialog<void>(
+  context: context,
+  isGlobal: true,
+  followerAnchor: Alignment.bottomCenter,
+  offset: const Offset(0, -24),
+  builder: (context) => const Card(
+    child: Padding(
+      padding: EdgeInsets.all(16),
+      child: Text('A new version is available.'),
+    ),
+  ),
+);
+```
+
+### A drawer
+
+`showGlobalDrawer` slides in from an edge of the screen. Give the drawer a size that matches the `direction`:
+
+```dart
+showGlobalDrawer<void>(
+  context: context,
+  direction: AxisDirection.right,
+  builder: (context) => const Drawer(child: Text('Drawer')),
+);
+```
+
+### A custom transition
+
+The default is a fade. `transitionsBuilder` replaces it, and `duration` sets how long it takes. The `child` is the whole page that contains the dialog, so this slides the dialog up by 20% of the height of the screen:
+
+```dart
+showAlignedDialog<void>(
+  context: context,
+  duration: const Duration(milliseconds: 250),
+  transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+      SlideTransition(
+    position: animation.drive(
+      Tween(begin: const Offset(0, 0.2), end: Offset.zero),
+    ),
+    child: child,
+  ),
+  builder: ...,
+);
+```
+
+To animate the dialog relative to its own size, use the animation of the route in the `builder`. This dialog grows from its top left corner while it fades in:
+
+```dart
+showAlignedDialog<void>(
+  context: context,
+  followerAnchor: Alignment.topLeft,
+  targetAnchor: Alignment.bottomLeft,
+  builder: (context) => ScaleTransition(
+    scale: ModalRoute.of(context)!.animation!,
+    alignment: Alignment.topLeft,
+    child: const Card(child: Text('Hello')),
+  ),
+);
+```
+
+## Parameters
+
+These are the parameters that `showDialog` does not have:
+
+| Parameter | Default | |
+| --- | --- | --- |
+| `followerAnchor` | `Alignment.center` | The point of the dialog that goes on the `targetAnchor` |
+| `targetAnchor` | `Alignment.center` | The point of the target |
+| `offset` | `Offset.zero` | Moves the dialog after it was aligned |
+| `flipOnOverflow` | `false` | Shows the dialog on the other side of the target if it does not fit |
+| `avoidOverflow` | `false` | Shifts the dialog to keep it on the screen |
+| `isGlobal` | `false` | Aligns the dialog to the screen instead of the target |
+| `transitionsBuilder` | a fade | Shows and hides the dialog |
+| `duration` | 200 ms | How long the transition takes |
+
+`barrierColor`, `barrierDismissible`, `barrierLabel`, `useRootNavigator` and `routeSettings` work like the ones of `showDialog`.
+
+## Good to know
+
+* **Translations:** the `barrierLabel` for screen readers is 'Dismiss' in every language. If your app supports other languages, pass your own, for example `MaterialLocalizations.of(context).modalBarrierDismissLabel`.
+* **Scrolling:** the dialog does not follow its target if it scrolls while the dialog is open.
+* **Right-to-left:** the anchors are not mirrored in right-to-left layouts.
+
+## More
+
+* The [example](https://github.com/KevinVan720/aligned_dialog/tree/main/example) has a runnable demo of each recipe.
+* The [API reference](https://pub.dev/documentation/aligned_dialog/latest/) describes all parameters.
+* Issues and pull requests are welcome on [GitHub](https://github.com/KevinVan720/aligned_dialog/issues).

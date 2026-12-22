@@ -1,16 +1,22 @@
-# example
+# aligned_dialog example
 
-A new Flutter project.
+A gallery with one card per feature of
+[aligned_dialog](https://pub.dev/packages/aligned_dialog). Run it with:
 
-## Getting Started
+```sh
+flutter run
+```
 
-This project is a starting point for a Flutter application.
+| Example | Shows |
+| --- | --- |
+| Menu | `followerAnchor`, `targetAnchor`, `offset`, `flipOnOverflow` and the result of the dialog |
+| Form | A text field that stays above the keyboard |
+| Profile card | An animation of the dialog itself, and `duration` |
+| Global dialog | `isGlobal` and `transitionsBuilder` |
+| Drawers | `showGlobalDrawer` |
 
-A few resources to get you started if this is your first Flutter project:
+The code is in [lib/main.dart](lib/main.dart).
 
-- [Lab: Write your first Flutter app](https://flutter.dev/docs/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://flutter.dev/docs/cookbook)
-
-For help getting started with Flutter, view our
-[online documentation](https://flutter.dev/docs), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+The example uses `package:flutter/material.dart`, so that it also runs on the
+oldest version of Flutter that the package supports. The package works the same
+with `package:material_ui`.
