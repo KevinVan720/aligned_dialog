@@ -239,9 +239,6 @@ bool _debugIsActive(BuildContext context) {
 class AlignedDialogRoute<T> extends RawDialogRoute<T> {
   /// Creates a dialog route whose content is aligned to `position`.
   ///
-  /// The `context` is not used anymore. It was used to look up the default
-  /// `barrierLabel`, which is now always 'Dismiss'.
-  ///
   /// The `builder` builds the content of the dialog.
   ///
   /// The `followerAlignment` point of the dialog is placed on `position`, which
@@ -262,7 +259,8 @@ class AlignedDialogRoute<T> extends RawDialogRoute<T> {
   /// the screen; it defaults to a fade transition with an ease-out curve. The
   /// transition takes `duration`, which defaults to 200 milliseconds.
   AlignedDialogRoute({
-    required BuildContext context,
+    @Deprecated('This is not used, so it can be left out.')
+    BuildContext? context,
     required WidgetBuilder builder,
     required Alignment followerAlignment,
     required Offset position,

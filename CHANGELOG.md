@@ -57,3 +57,12 @@ Update dependence
 
 * New README with pictures and a recipe for each use case, and a new example.
 * Document that the child of a `transitionsBuilder` is as large as the screen, and how to animate only the dialog. The package itself did not change.
+
+## 1.0.0
+
+The first stable release. From now on, only a new major version can break your
+code.
+
+* To upgrade from 0.0.x, change the version in your `pubspec.yaml` to `^1.0.0`.
+  Nothing else changes.
+* The `context` of `AlignedDialogRoute` is optional. It was not used anymore.

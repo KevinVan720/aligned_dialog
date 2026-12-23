@@ -1984,7 +1984,6 @@ void main() {
       final DialogResult<bool> result = DialogResult<bool>(
         Navigator.of(context).push(
           AlignedDialogRoute<bool>(
-            context: context,
             builder: dialogBuilder(),
             followerAlignment: Alignment.bottomRight,
             position: const Offset(200, 100),
@@ -2005,6 +2004,25 @@ void main() {
       expect(result.value, isTrue);
     });
 
+    testWidgets('a route of an app that still passes the context to it', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      await pumpTarget(tester);
+      final BuildContext context = tester.element(find.byKey(kTargetKey));
+
+      Navigator.of(context).push(
+        _MenuRoute(
+          context: context,
+          builder: dialogBuilder(),
+          followerAlignment: Alignment.topLeft,
+          position: const Offset(200, 100),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), const Rect.fromLTWH(200, 100, 100, 50));
+    });
+
     testWidgets('AlignedDialogRoute with useSafeArea lays out in the safe area',
         (WidgetTester tester) async {
       setUpView(tester, padding: const FakeViewPadding(top: 24, left: 10));
@@ -2013,7 +2031,6 @@ void main() {
 
       Navigator.of(context).push(
         AlignedDialogRoute<void>(
-          context: context,
           builder: dialogBuilder(),
           followerAlignment: Alignment.topLeft,
           position: const Offset(200, 100),
@@ -2271,4 +2288,15 @@ void main() {
       expect(dialogRect(tester), const Rect.fromLTWH(350, 275, 100, 50));
     });
   });
+}
+
+/// A route like in apps that were written for version 0.0.x.
+class _MenuRoute extends AlignedDialogRoute<void> {
+  _MenuRoute({
+    // ignore: deprecated_member_use_from_same_package
+    required super.context,
+    required super.builder,
+    required super.followerAlignment,
+    required super.position,
+  }) : super(barrierDismissible: false);
 }
