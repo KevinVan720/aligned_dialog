@@ -1323,6 +1323,56 @@ void main() {
       expectAboveTarget(tester);
     });
 
+    testWidgets('does not follow it when it scrolls after a resize', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      final ScrollController controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ListView(
+            controller: controller,
+            children: const <Widget>[
+              SizedBox(height: 300),
+              SizedBox(key: kTargetKey, height: 20),
+              SizedBox(height: 2000),
+            ],
+          ),
+        ),
+      );
+      await open<void>(
+        tester,
+        (BuildContext context) =>
+            showAlignedDialog(context: context, builder: dialogBuilder()),
+      );
+      tester.view.physicalSize = const Size(600, 800);
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), const Rect.fromLTWH(250, 285, 100, 50));
+
+      for (final double offset in <double>[50, 100]) {
+        controller.jumpTo(offset);
+        await tester.pumpAndSettle();
+        expect(dialogRect(tester), const Rect.fromLTWH(250, 285, 100, 50));
+      }
+    });
+
+    testWidgets('does not listen to the window anymore when it is closed', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      await openAboveTarget(tester);
+      final WidgetsBindingObserver page = tester.state(
+        find.byWidgetPredicate(
+          (Widget widget) => widget.runtimeType.toString() == '_AlignedDialog',
+        ),
+      ) as WidgetsBindingObserver;
+      expect(tester.binding.removeObserver(page), isTrue);
+      tester.binding.addObserver(page);
+      await closeDialog(tester);
+      expect(tester.binding.removeObserver(page), isFalse);
+    });
+
     testWidgets('keeps its last position if the target is removed', (
       WidgetTester tester,
     ) async {
@@ -1424,6 +1474,25 @@ void main() {
         );
       });
     }
+
+    testWidgets('an AlignedDialogRoute with a safe area uses one side of it', (
+      WidgetTester tester,
+    ) async {
+      setUpFoldable(tester);
+      await pumpTarget(tester);
+      Navigator.of(tester.element(find.byKey(kTargetKey))).push(
+        AlignedDialogRoute<void>(
+          builder: dialogBuilder(),
+          followerAlignment: Alignment.topLeft,
+          position: const Offset(350, 100),
+          avoidOverflow: true,
+          useSafeArea: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(dialogRect(tester), const Rect.fromLTWH(290, 100, 100, 50));
+      expect(tester.getSize(find.byType(SafeArea).last), leftScreen.size);
+    });
   });
 
   testWidgets('does not need a MaterialApp', (WidgetTester tester) async {
@@ -1739,6 +1808,32 @@ void main() {
       }
     });
 
+    testWidgets('covers the screen when called from a nested navigator', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Padding(
+            padding: const EdgeInsets.all(100),
+            child: Navigator(
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (_) => const SizedBox(key: kTargetKey),
+              ),
+            ),
+          ),
+        ),
+      );
+      await open<void>(
+        tester,
+        (BuildContext context) => showGlobalDrawer(
+          context: context,
+          builder: dialogBuilder(size: drawerSize),
+        ),
+      );
+      expect(dialogRect(tester), Offset.zero & drawerSize);
+    });
+
     testWidgets('forwards the barrier and route options', (
       WidgetTester tester,
     ) async {
@@ -2002,6 +2097,45 @@ void main() {
 
       await closeDialog(tester, true);
       expect(result.value, isTrue);
+    });
+
+    testWidgets('AlignedDialogRoute does not move the dialog by default', (
+      WidgetTester tester,
+    ) async {
+      setUpView(tester, padding: const FakeViewPadding(top: 24, left: 10));
+      await pumpTarget(tester);
+      Navigator.of(tester.element(find.byKey(kTargetKey))).push(
+        AlignedDialogRoute<void>(
+          builder: dialogBuilder(),
+          followerAlignment: Alignment.bottomRight,
+          position: const Offset(60, 30),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Neither into the safe area, nor onto the screen or to the other side.
+      expect(dialogRect(tester), const Rect.fromLTWH(-40, -20, 100, 50));
+    });
+
+    testWidgets('is a route for screen readers as well', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      setUpView(tester);
+      await pumpTarget(tester);
+      await open<void>(
+        tester,
+        (BuildContext context) => showAlignedDialog(
+          context: context,
+          builder: (_) => const Text('Content', key: kDialogKey),
+        ),
+      );
+      SemanticsNode? node = tester.getSemantics(find.text('Content'));
+      final Matcher isRoute = containsSemantics(scopesRoute: true);
+      while (node != null && !isRoute.matches(node, <Object?, Object?>{})) {
+        node = node.parent;
+      }
+      expect(node, isNotNull);
+      handle.dispose();
     });
 
     testWidgets('a route of an app that still passes the context to it', (
