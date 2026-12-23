@@ -2,7 +2,7 @@ name: aligned_dialog
 description: >-
   Show dialogs, menus and drawers aligned to the widget that opens them or to
   the screen, with overflow handling and custom transitions.
-version: 0.0.12
+version: 1.0.0
 homepage: https://github.com/KevinVan720/aligned_dialog
 repository: https://github.com/KevinVan720/aligned_dialog
 issue_tracker: https://github.com/KevinVan720/aligned_dialog/issues
@@ -33,5 +33,6 @@ dev_dependencies:
   flutter_lints: ">=5.0.0 <7.0.0"
   flutter_test:
     sdk: flutter
+  leak_tracker_flutter_testing: ^3.0.8
 
 flutter:
